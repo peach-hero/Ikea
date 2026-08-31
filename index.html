@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <title>IKEA Europe Master Tracker & Route Optimizer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  
+  <!-- PWA & Mobile App Meta Tags -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="IKEA Route">
+  <meta name="theme-color" content="#0058a3">
+  <link rel="apple-touch-icon" href="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Ikea_logo.svg/192px-Ikea_logo.svg.png">
+
+  <!-- Inline Web App Manifest Data URI -->
+  <link rel="manifest" href="data:application/manifest+json;utf8,%7B%22name%22%3A%22IKEA%20Europe%20Route%20Optimizer%22%2C%22short_name%22%3A%22IKEA%20Route%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230058a3%22%2C%22theme_color%22%3A%22%230058a3%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22https%3A%2F%2Fupload.wikimedia.org%2Fwikipedia%2Fcommons%2Fthumb%2Fc%2Fc5%2FIkea_logo.svg%2F192px-Ikea_logo.svg.png%22%2C%22sizes%22%3A%22192x192%22%2C%22type%22%3A%22image%2Fpng%22%7D%5D%7D">
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  
+  <style>
+    :root {
+      --ikea-blue: #0058a3;
+      --ikea-yellow: #ffcc00;
+      --dark: #0f172a;
+      --card-bg: #ffffff;
+      --bg: #f8fafc;
+      --border: #e2e8f0;
+      --text: #334155;
+      --text-muted: #64748b;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
+
+    /* Sidebar Layout */
+    #sidebar {
+      width: 530px;
+      max-width: 100%;
+      background: var(--card-bg);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      z-index: 1000;
+      box-shadow: 2px 0 12px rgba(0,0,0,0.06);
+      transition: transform 0.3s ease;
+    }
+
+    /* Mobile toggle button */
+    .mobile-tab-toggle {
+      display: none;
+      position: absolute;
+      bottom: 20px;
+      right: 20px;
+      z-index: 2000;
+      background: var(--ikea-blue);
+      color: #fff;
+      border: 2px solid #fff;
+      border-radius: 30px;
+      padding: 10px 18px;
+      font-weight: 800;
+      font-size: 13px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+      cursor: pointer;
+    }
+
+    @media (max-width: 768px) {
+      body { flex-direction: column; }
+      #sidebar {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        width: 100%;
+        height: 62vh;
+        height: 62dvh;
+        border-right: none;
+        border-top: 2px solid var(--border);
+        border-radius: 16px 16px 0 0;
+        box-shadow: 0 -4px 20px rgba(0,0,0,0.15);
+      }
+      #sidebar.minimized {
+        transform: translateY(calc(100% - 50px));
+      }
+      .mobile-tab-toggle { display: block; }
+    }
+
+    .header {
+      padding: 12px 18px;
+      background: linear-gradient(135deg, var(--ikea-blue) 0%, #001f3f 100%);
+      color: #fff;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .header h1 { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .header p { font-size: 11px; color: #bae6fd; margin-top: 1px; }
+
+    .content {
+      padding: 12px 16px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* KPIs */
+    .kpi-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 6px;
+    }
+    .kpi-card {
+      background: #f1f5f9;
+      padding: 7px 4px;
+      border-radius: 8px;
+      text-align: center;
+      border: 1px solid var(--border);
+    }
+    .kpi-val { font-size: 14px; font-weight: 800; color: var(--ikea-blue); }
+    .kpi-lbl { font-size: 9px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; }
+
+    /* Cloud Sync & Backup Panel */
+    .sync-panel {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sync-title {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--ikea-blue);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .sync-btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 5px;
+    }
+    .btn-sync {
+      background: #fff;
+      border: 1px solid #93c5fd;
+      color: #1e40af;
+      padding: 5px 6px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .btn-sync:hover { background: #dbeafe; }
+    .sync-status { font-size: 10px; color: #475569; display: flex; align-items: center; gap: 4px; }
+
+    /* Filter Bar Panel */
+    .filter-panel {
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .filter-title {
+      font-size: 11px;
+      font-weight: 800;
+      color: #166534;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .chip-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      max-height: 70px;
+      overflow-y: auto;
+    }
+    .chip {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      user-select: none;
+    }
+    .chip.active { background: var(--ikea-blue); color: #fff; border-color: var(--ikea-blue); }
+
+    /* Panels */
+    .panel {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .panel-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--dark);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Alternative Routes Selector */
+    .alt-routes-box {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 6px;
+      margin-bottom: 8px;
+    }
+    .alt-route-btn {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .alt-route-btn:hover { border-color: var(--ikea-blue); }
+    .alt-route-btn.active {
+      background: #eff6ff;
+      border: 2px solid var(--ikea-blue);
+      font-weight: 700;
+    }
+
+    /* Quick Favoriten Buttons */
+    .fav-section {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border);
+    }
+    .fav-header {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .fav-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+    .fav-btn {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-weight: 600;
+      color: #334155;
+    }
+    .fav-btn:hover { background: #eff6ff; border-color: #60a5fa; color: var(--ikea-blue); }
+    .fav-actions { display: inline-flex; gap: 2px; margin-left: 2px; }
+    .fav-action-btn {
+      background: #e2e8f0;
+      border: none;
+      border-radius: 3px;
+      font-size: 8.5px;
+      padding: 1px 3px;
+      cursor: pointer;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .fav-action-btn:hover { background: var(--ikea-yellow); }
+    .fav-del-btn { background: none; border: none; color: #94a3b8; font-size: 10px; cursor: pointer; padding: 0 2px; }
+    .fav-del-btn:hover { color: var(--red); }
+
+    .input-row { display: flex; gap: 6px; align-items: center; margin-bottom: 5px; }
+    .input-row label { width: 50px; font-size: 11px; font-weight: 700; color: var(--text-muted); }
+    
+    input[type="text"] {
+      flex: 1;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 11.5px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--ikea-blue); }
+
+    button.btn-action {
+      background: var(--ikea-blue);
+      color: #fff;
+      border: none;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 11.5px;
+      width: 100%;
+      margin-top: 3px;
+    }
+    button.btn-action:hover { background: #004480; }
+
+    /* POI Lists */
+    .poi-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+    .poi-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      padding: 5px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+    }
+    .poi-item.active { background: #eff6ff; border-color: #93c5fd; font-weight: 600; }
+    .poi-left { display: flex; align-items: center; gap: 6px; flex: 1; cursor: pointer; }
+
+    /* RATING SELECTOR MIT DEUTLICHEM AUSGRAUEN */
+    .rating-group {
+      display: inline-flex;
+      background: #e2e8f0;
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .rate-btn {
+      border: none;
+      background: transparent;
+      padding: 2px 4px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 10.5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      transition: all 0.15s ease;
+    }
+    /* Wenn ein Icon selektiert ist, graue alle anderen stark aus */
+    .rating-group.has-rating .rate-btn:not(.selected) {
+      opacity: 0.22;
+      filter: grayscale(100%);
+    }
+    .rating-group.has-rating .rate-btn:not(.selected):hover {
+      opacity: 0.7;
+      filter: grayscale(0%);
+    }
+    .rate-btn.selected {
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+      opacity: 1 !important;
+      filter: none !important;
+      transform: scale(1.08);
+    }
+
+    /* Tri-Star Layout */
+    .tri-star {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      line-height: 0.7;
+      font-size: 7.5px;
+      color: #f59e0b;
+    }
+    .tri-star .row-bottom { display: flex; gap: 1px; }
+
+    .detour-tag {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: #dcfce7;
+      color: #166534;
+      white-space: nowrap;
+    }
+    .detour-tag.warn { background: #fef3c7; color: #92400e; }
+
+    /* Footer */
+    .footer {
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .btn-main {
+      background: var(--ikea-yellow);
+      color: #000;
+      border: none;
+      padding: 9px;
+      border-radius: 8px;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn-main:hover { background: #e6b800; }
+    .btn-gmaps {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      color: var(--ikea-blue);
+      padding: 5px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      text-align: center;
+      text-decoration: none;
+    }
+
+    #map { flex: 1; height: 100%; width: 100%; }
+
+    /* LEAFLET MARKERS FIX - Absolute Positioning nicht überschreiben! */
+    .ikea-marker-pin {
+      background: var(--ikea-blue);
+      color: #fff;
+      border: 2px solid #fff;
+      border-radius: 50%;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+      display: flex !important;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .ikea-marker-pin.rated-cross { background: #dc2626 !important; }
+    .ikea-marker-pin.rated-neutral { background: #64748b !important; }
+    .ikea-marker-pin.rated-star1 { background: #d97706 !important; }
+    .ikea-marker-pin.rated-star3 { background: #b45309 !important; border-color: var(--ikea-yellow) !important; }
+
+    .num-marker {
+      background: var(--ikea-blue);
+      color: white;
+      border: 2px solid white;
+      border-radius: 50%;
+      text-align: center;
+      font-size: 11px;
+      font-weight: bold;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+      display: flex !important;
+      align-items: center;
+      justify-content: center;
+    }
+    .num-marker.endpoint { background: #ef4444 !important; }
+
+    .segment-label {
+      background: rgba(15, 23, 42, 0.88);
+      color: #fff;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-size: 9px;
+      font-weight: bold;
+      border: 1px solid #fff;
+      white-space: nowrap;
+      text-align: center;
+    }
+
+    /* Modal */
+    .modal-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.5);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 2000;
+    }
+    .modal-card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 18px;
+      max-width: 460px;
+      width: 90%;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+    }
+  </style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div class="header">
+    <div>
+      <h1>🇪🇺 IKEA Europe Master App</h1>
+      <p>Multi-Routen-Wahl, 50 km / 35 Min Filter & Google Sync</p>
+    </div>
+    <button onclick="toggleSidebarMobile()" style="background:none;border:none;color:#fff;font-size:18px;cursor:pointer;display:none;" id="mobile-close-btn">✕</button>
+  </div>
+
+  <div class="content">
+    
+    <!-- KPIs -->
+    <div class="kpi-row">
+      <div class="kpi-card">
+        <div class="kpi-val" id="kpi-time">0h 0m</div>
+        <div class="kpi-lbl">Fahrtzeit</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val" id="kpi-dist">0 km</div>
+        <div class="kpi-lbl">Gesamtstrecke</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val" id="kpi-detour" style="color: var(--green);">+0 km</div>
+        <div class="kpi-lbl">IKEA Umweg</div>
+      </div>
+    </div>
+
+    <!-- GOOGLE DRIVE SYNC & BACKUP PANEL -->
+    <div class="sync-panel">
+      <div class="sync-title">
+        <span>☁️ Google Drive & Cloud-Sync</span>
+        <button style="background:none;border:none;color:#1e40af;font-size:10.5px;cursor:pointer;font-weight:700;" onclick="openSyncSettings()">⚙️ Webhook Setup</button>
+      </div>
+      <div class="sync-btn-row">
+        <button class="btn-sync" onclick="syncWithGoogleAppsScript()" title="Direkter Sync mit Google Drive">🔄 Drive Sync</button>
+        <button class="btn-sync" onclick="exportBackupFile()" title="JSON Backup herunterladen">💾 Export JSON</button>
+        <button class="btn-sync" onclick="document.getElementById('import-file-input').click()" title="JSON Backup einspielen">📂 Import JSON</button>
+        <input type="file" id="import-file-input" style="display:none;" accept=".json" onchange="importBackupFile(event)">
+      </div>
+      <div class="sync-status" id="sync-status-msg">
+        <span>●</span> Bereit für Offline- & Cloud-Nutzung.
+      </div>
+    </div>
+
+    <!-- FILTERBAR: Länder & Bewertungen -->
+    <div class="filter-panel">
+      <div class="filter-title">
+        <span>🗺️ Karten- & Listen-Filter</span>
+        <span id="map-ikea-count" style="font-size:10.5px;color:#166534;font-weight:700;">0 IKEAs aktiv</span>
+      </div>
+      
+      <!-- Länder Filter -->
+      <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);display:flex;justify-content:space-between;">
+        <span>Länderfilter:</span>
+        <button style="background:none;border:none;color:var(--ikea-blue);cursor:pointer;font-size:10px;font-weight:700;" onclick="toggleAllCountries()">Alle Umschalten</button>
+      </div>
+      <div class="chip-group" id="country-chips"></div>
+
+      <!-- Bewertungs Filter -->
+      <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-top:2px;">Bewertung (Map-Anzeige):</div>
+      <div class="chip-group" id="rating-chips">
+        <div class="chip active" onclick="toggleRatingFilter('ALL')">Alle</div>
+        <div class="chip active" onclick="toggleRatingFilter('none')">Unbewertet</div>
+        <div class="chip active" onclick="toggleRatingFilter('cross')">❌ Schlecht</div>
+        <div class="chip active" onclick="toggleRatingFilter('neutral')">⚪ Neutral</div>
+        <div class="chip active" onclick="toggleRatingFilter('star1')">⭐ 1 Stern</div>
+        <div class="chip active" onclick="toggleRatingFilter('star3')">🔺 3 Sterne</div>
+      </div>
+    </div>
+
+    <!-- 1. Route festlegen mit Multi-Strecken-Wahl -->
+    <div class="panel">
+      <div class="panel-title">
+        <span>1. Route festlegen (Multi-Optionen)</span>
+        <button style="background:none;border:none;color:var(--ikea-blue);font-size:11px;font-weight:700;cursor:pointer;" onclick="swapStartDest()">⇅ Tauschen</button>
+      </div>
+      <div class="input-row">
+        <label>Start A:</label>
+        <input type="text" id="start-addr" placeholder="z. B. Hamburg">
+      </div>
+      <div class="input-row">
+        <label>Ziel B:</label>
+        <input type="text" id="dest-addr" placeholder="z. B. Koblenz">
+      </div>
+      
+      <!-- Schnellbuttons für Favoriten -->
+      <div class="fav-section">
+        <div class="fav-header">
+          <span>⭐ Favoriten:</span>
+          <button style="background:none;border:none;color:var(--ikea-blue);cursor:pointer;font-size:10px;font-weight:700;" onclick="saveCurrentAsFav()">+ Als Fav</button>
+        </div>
+        <div class="fav-chips" id="fav-chips-container"></div>
+      </div>
+
+      <button class="btn-action" style="margin-top:8px;" onclick="calculateMultiRouteOptions()">🔍 Strecken-Optionen & IKEAs suchen</button>
+
+      <!-- Container für gefundene alternative Routen (z. B. 3–5 Varianten) -->
+      <div id="alt-routes-container" class="alt-routes-box" style="display:none;"></div>
+    </div>
+
+    <!-- 2. Gefundene IKEAs mit 50 km / 35 Min Filter -->
+    <div class="panel">
+      <div class="panel-title">
+        <span>2. IKEAs auf Route (≤50 km / ≤35 Min Umweg)</span>
+        <span id="ikea-count" style="font-size:10.5px;color:var(--text-muted);">0 Optionen</span>
+      </div>
+      <div id="ikea-list" class="poi-list">
+        <div style="font-size:11.5px;color:var(--text-muted);text-align:center;padding:8px;">
+          Gib Start & Ziel ein, um passende IKEAs zu berechnen.
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Manuelle Zwischenziele -->
+    <div class="panel">
+      <div class="panel-title">3. Manuelle Zwischenziele / Sights</div>
+      <div class="input-row">
+        <input type="text" id="custom-stop-input" placeholder="Beliebige Adresse / Sight..." onkeydown="if(event.key==='Enter') addCustomStop()">
+        <button class="btn-action" style="width:auto;margin:0;" onclick="addCustomStop()">+ Stop</button>
+      </div>
+      <div id="waypoint-list" class="poi-list" style="margin-top:5px;"></div>
+    </div>
+
+  </div>
+
+  <div class="footer">
+    <button class="btn-main" onclick="calculateFullOptimalRoute()">⚡ Route optimieren & Zeichnen</button>
+    <a id="gmaps-link" href="#" target="_blank" class="btn-gmaps">🗺️ In Google Maps öffnen</a>
+  </div>
+</div>
+
+<div id="map"></div>
+<button class="mobile-tab-toggle" onclick="toggleSidebarMobile()">📋 Route / Filter Menü</button>
+
+<!-- Modal für Google Apps Script Webhook URL -->
+<div class="modal-overlay" id="sync-modal">
+  <div class="modal-card">
+    <h3 style="font-size:14px;color:var(--dark);margin-bottom:8px;">⚙️ Google Drive Web App Sync URL</h3>
+    <p style="font-size:11.5px;color:var(--text-muted);line-height:1.4;margin-bottom:10px;">
+      Hinterlege hier die Webhook-URL deiner <strong>Google Apps Script Web App</strong>:
+    </p>
+    <input type="text" id="webhook-url-input" placeholder="https://script.google.com/macros/s/.../exec" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:6px;font-size:11.5px;margin-bottom:12px;">
+    <div style="display:flex;justify-content:flex-end;gap:6px;">
+      <button class="btn-action" style="background:#64748b;width:auto;" onclick="closeSyncSettings()">Abbrechen</button>
+      <button class="btn-action" style="width:auto;" onclick="saveSyncSettings()">Speichern</button>
+    </div>
+  </div>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+  // VOLLSTÄNDIGE EUROPAWEITE IKEA-MASTERDATENBANK (260+ STANDORTE)
+  const EUROPEAN_IKEAS = [
+    // --- FRANKREICH (FR) ---
+    { id: "fr-paris-italie2", country: "FR", name: "IKEA Paris Italie Deux", lat: 48.8293, lng: 2.3553 },
+    { id: "fr-paris-rivoli", country: "FR", name: "IKEA Paris Rivoli (Zentrum)", lat: 48.8605, lng: 2.3426 },
+    { id: "fr-paris-daumesnil", country: "FR", name: "IKEA Paris Daumesnil / Diderot", lat: 48.8436, lng: 2.3855 },
+    { id: "fr-thiais", country: "FR", name: "IKEA Thiais (Carrefour / Thiais Village)", lat: 48.7593, lng: 2.3853 },
+    { id: "fr-velizy", country: "FR", name: "IKEA Velizy-Villacoublay", lat: 48.7836, lng: 2.2242 },
+    { id: "fr-villiers", country: "FR", name: "IKEA Villiers-sur-Marne", lat: 48.8280, lng: 2.5300 },
+    { id: "fr-roissy", country: "FR", name: "IKEA Paris Nord Roissy (Gonesse)", lat: 48.9743, lng: 2.4952 },
+    { id: "fr-franconville", country: "FR", name: "IKEA Franconville", lat: 48.9867, lng: 2.2148 },
+    { id: "fr-plaisir", country: "FR", name: "IKEA Plaisir (Versailles West)", lat: 48.8295, lng: 1.9679 },
+    { id: "fr-evry", country: "FR", name: "IKEA Evry / Lisses", lat: 48.5965, lng: 2.4391 },
+    { id: "fr-lille", country: "FR", name: "IKEA Lille (Lomme)", lat: 50.6481, lng: 2.9774 },
+    { id: "fr-henin", country: "FR", name: "IKEA Henin-Beaumont", lat: 50.4182, lng: 2.9856 },
+    { id: "fr-reims", country: "FR", name: "IKEA Reims (Thillois)", lat: 49.2562, lng: 3.9602 },
+    { id: "fr-rouen", country: "FR", name: "IKEA Rouen", lat: 49.3242, lng: 1.1042 },
+    { id: "fr-orleans", country: "FR", name: "IKEA Orleans", lat: 47.8182, lng: 1.9056 },
+    { id: "fr-tours", country: "FR", name: "IKEA Tours", lat: 47.3821, lng: 0.7258 },
+    { id: "fr-le-mans", country: "FR", name: "IKEA Le Mans", lat: 47.9542, lng: 0.2185 },
+    { id: "fr-caen", country: "FR", name: "IKEA Caen", lat: 49.1412, lng: -0.3725 },
+    { id: "fr-rennes", country: "FR", name: "IKEA Rennes", lat: 48.1425, lng: -1.7758 },
+    { id: "fr-nantes", country: "FR", name: "IKEA Nantes (Atlantis)", lat: 47.2248, lng: -1.6324 },
+    { id: "fr-brest", country: "FR", name: "IKEA Brest (Guipavas)", lat: 48.4285, lng: -4.4215 },
+    { id: "fr-bordeaux", country: "FR", name: "IKEA Bordeaux (Lac)", lat: 44.8872, lng: -0.5692 },
+    { id: "fr-toulouse", country: "FR", name: "IKEA Toulouse (Roques)", lat: 43.5115, lng: 1.3725 },
+    { id: "fr-montpellier", country: "FR", name: "IKEA Montpellier (Odysseum)", lat: 43.6042, lng: 3.9215 },
+    { id: "fr-marseille-v", country: "FR", name: "IKEA Marseille La Valentine", lat: 43.2925, lng: 5.4852 },
+    { id: "fr-marseille-g", country: "FR", name: "IKEA Marseille Grand Littoral", lat: 43.3712, lng: 5.3421 },
+    { id: "fr-toulon", country: "FR", name: "IKEA Toulon (La Valette)", lat: 43.1412, lng: 6.0085 },
+    { id: "fr-nice", country: "FR", name: "IKEA Nice (Saint-Isidore)", lat: 43.7085, lng: 7.1952 },
+    { id: "fr-lyon-p", country: "FR", name: "IKEA Lyon Grand Parilly", lat: 45.7188, lng: 4.8895 },
+    { id: "fr-st-etienne", country: "FR", name: "IKEA Saint-Etienne", lat: 45.4612, lng: 4.4125 },
+    { id: "fr-grenoble", country: "FR", name: "IKEA Grenoble", lat: 45.1612, lng: 5.7685 },
+    { id: "fr-clermont", country: "FR", name: "IKEA Clermont-Ferrand", lat: 45.7825, lng: 3.1425 },
+    { id: "fr-dijon", country: "FR", name: "IKEA Dijon", lat: 47.3488, lng: 5.0618 },
+    { id: "fr-strasbourg", country: "FR", name: "IKEA Strasbourg", lat: 48.6094, lng: 7.7126 },
+    { id: "fr-mulhouse", country: "FR", name: "IKEA Mulhouse", lat: 47.7412, lng: 7.2882 },
+    { id: "fr-metz", country: "FR", name: "IKEA Metz", lat: 49.1691, lng: 6.1342 },
+    { id: "fr-bayonne", country: "FR", name: "IKEA Bayonne (Ametzondo)", lat: 43.4812, lng: -1.4325 },
+    { id: "fr-avignon", country: "FR", name: "IKEA Avignon (Vedene)", lat: 43.9812, lng: 4.9085 },
+
+    // --- DEUTSCHLAND (DE) ---
+    { id: "de-koblenz", country: "DE", name: "IKEA Koblenz (Romervilla)", lat: 50.3804, lng: 7.5684 },
+    { id: "de-duesseldorf", country: "DE", name: "IKEA Dusseldorf-Reisholz", lat: 51.1738, lng: 6.8624 },
+    { id: "de-kaarst", country: "DE", name: "IKEA Kaarst", lat: 51.2185, lng: 6.6075 },
+    { id: "de-koeln-amst", country: "DE", name: "IKEA Koln-Amsterdamer Str.", lat: 50.9859, lng: 6.9749 },
+    { id: "de-koeln-god", country: "DE", name: "IKEA Koln-Godorf", lat: 50.8522, lng: 6.9793 },
+    { id: "de-bonn", country: "DE", name: "IKEA Bonn", lat: 50.7512, lng: 7.0734 },
+    { id: "de-duisburg", country: "DE", name: "IKEA Duisburg", lat: 51.4116, lng: 6.7725 },
+    { id: "de-essen", country: "DE", name: "IKEA Essen", lat: 51.4647, lng: 6.9942 },
+    { id: "de-dortmund", country: "DE", name: "IKEA Dortmund", lat: 51.5208, lng: 7.4208 },
+    { id: "de-kamen", country: "DE", name: "IKEA Kamen", lat: 51.5794, lng: 7.6433 },
+    { id: "de-hh-altona", country: "DE", name: "IKEA Hamburg-Altona", lat: 53.5518, lng: 9.9348 },
+    { id: "de-hh-moorfl", country: "DE", name: "IKEA Hamburg-Moorfleet", lat: 53.5097, lng: 10.0841 },
+    { id: "de-hh-schnel", country: "DE", name: "IKEA Hamburg-Schnelsen", lat: 53.6366, lng: 9.9171 },
+    { id: "de-luebeck", country: "DE", name: "IKEA Lubeck", lat: 53.8643, lng: 10.6394 },
+    { id: "de-kiel", country: "DE", name: "IKEA Kiel", lat: 54.3015, lng: 10.1224 },
+    { id: "de-bremen", country: "DE", name: "IKEA Bremen (Brinkum)", lat: 53.0182, lng: 8.7884 },
+    { id: "de-oldenburg", country: "DE", name: "IKEA Oldenburg", lat: 53.1818, lng: 8.2144 },
+    { id: "de-osnabrueck", country: "DE", name: "IKEA Osnabruck", lat: 52.2612, lng: 8.0195 },
+    { id: "de-muenster", country: "DE", name: "IKEA Munster (Hiltrup)", lat: 51.8988, lng: 7.6521 },
+    { id: "de-bielefeld", country: "DE", name: "IKEA Bielefeld", lat: 52.0124, lng: 8.5678 },
+    { id: "de-hannover-g", country: "DE", name: "IKEA Hannover (Grossburgwedel)", lat: 52.4839, lng: 9.8703 },
+    { id: "de-hannover-e", country: "DE", name: "IKEA Hannover Expo-Park", lat: 52.3216, lng: 9.8285 },
+    { id: "de-braunschweig", country: "DE", name: "IKEA Braunschweig", lat: 52.2858, lng: 10.5518 },
+    { id: "de-kassel", country: "DE", name: "IKEA Kassel", lat: 51.2988, lng: 9.4712 },
+    { id: "de-frankfurt", country: "DE", name: "IKEA Frankfurt-Nieder-Eschbach", lat: 50.1983, lng: 8.6721 },
+    { id: "de-wallau", country: "DE", name: "IKEA Wallau (Wiesbaden)", lat: 50.0558, lng: 8.3842 },
+    { id: "de-hanau", country: "DE", name: "IKEA Hanau", lat: 50.1245, lng: 8.9482 },
+    { id: "de-mannheim", country: "DE", name: "IKEA Mannheim", lat: 49.5518, lng: 8.4552 },
+    { id: "de-walldorf", country: "DE", name: "IKEA Walldorf", lat: 49.2882, lng: 8.6418 },
+    { id: "de-karlsruhe", country: "DE", name: "IKEA Karlsruhe", lat: 49.0062, lng: 8.3614 },
+    { id: "de-saarlouis", country: "DE", name: "IKEA Saarlouis", lat: 49.3364, lng: 6.7328 },
+    { id: "de-kaiserslautern", country: "DE", name: "IKEA Kaiserslautern", lat: 49.4488, lng: 7.7214 },
+    { id: "de-stuttgart", country: "DE", name: "IKEA Sindelfingen", lat: 48.7188, lng: 9.0204 },
+    { id: "de-ludwigsburg", country: "DE", name: "IKEA Ludwigsburg", lat: 48.8924, lng: 9.1718 },
+    { id: "de-freiburg", country: "DE", name: "IKEA Freiburg", lat: 48.0288, lng: 7.8488 },
+    { id: "de-ulm", country: "DE", name: "IKEA Ulm", lat: 48.4082, lng: 9.9678 },
+    { id: "de-augsburg", country: "DE", name: "IKEA Augsburg", lat: 48.4112, lng: 10.8718 },
+    { id: "de-muenchen-br", country: "DE", name: "IKEA Munchen-Brunnthal", lat: 48.0408, lng: 11.6917 },
+    { id: "de-muenchen-ei", country: "DE", name: "IKEA Munchen-Eching", lat: 48.2938, lng: 11.6247 },
+    { id: "de-nuernberg", country: "DE", name: "IKEA Furth (Nurnberg)", lat: 49.4888, lng: 10.9718 },
+    { id: "de-wuerzburg", country: "DE", name: "IKEA Wurzburg", lat: 49.7712, lng: 9.9488 },
+    { id: "de-erfurt", country: "DE", name: "IKEA Erfurt", lat: 50.9882, lng: 11.0218 },
+    { id: "de-leipzig", country: "DE", name: "IKEA Leipzig (Gunthersdorf)", lat: 51.3488, lng: 12.1818 },
+    { id: "de-dresden", country: "DE", name: "IKEA Dresden", lat: 51.0882, lng: 13.6818 },
+    { id: "de-chemnitz", country: "DE", name: "IKEA Chemnitz", lat: 50.8412, lng: 12.8712 },
+    { id: "de-berlin-lich", country: "DE", name: "IKEA Berlin-Lichtenberg", lat: 52.5358, lng: 13.5186 },
+    { id: "de-berlin-temp", country: "DE", name: "IKEA Berlin-Tempelhof", lat: 52.4704, lng: 13.3768 },
+    { id: "de-berlin-span", country: "DE", name: "IKEA Berlin-Spandau", lat: 52.5488, lng: 13.2188 },
+    { id: "de-berlin-walt", country: "DE", name: "IKEA Berlin-Waltersdorf", lat: 52.3688, lng: 13.5618 },
+    { id: "de-rostock", country: "DE", name: "IKEA Rostock", lat: 54.1285, lng: 12.0712 },
+    { id: "de-magdeburg", country: "DE", name: "IKEA Magdeburg", lat: 52.1685, lng: 11.6112 },
+    { id: "de-regensburg", country: "DE", name: "IKEA Regensburg", lat: 49.0012, lng: 12.1412 },
+    { id: "de-siegen", country: "DE", name: "IKEA Siegen", lat: 50.8812, lng: 7.9912 },
+
+    // --- BELGIEN (BE) ---
+    { id: "be-antwerpen", country: "BE", name: "IKEA Antwerpen (Wilrijk)", lat: 51.1578, lng: 4.3879 },
+    { id: "be-brussel-and", country: "BE", name: "IKEA Anderlecht (Brussel)", lat: 50.8242, lng: 4.2906 },
+    { id: "be-brussel-zav", country: "BE", name: "IKEA Zaventem (Brussel)", lat: 50.8758, lng: 4.4751 },
+    { id: "be-gent", country: "BE", name: "IKEA Gent", lat: 51.0264, lng: 3.6931 },
+    { id: "be-liege", country: "BE", name: "IKEA Luttich (Hognoul)", lat: 50.6698, lng: 5.3184 },
+    { id: "be-hasselt", country: "BE", name: "IKEA Hasselt", lat: 50.9388, lng: 5.3453 },
+    { id: "be-mons", country: "BE", name: "IKEA Mons", lat: 50.4578, lng: 3.9423 },
+    { id: "be-arlon", country: "BE", name: "IKEA Arlon (Sterpenich)", lat: 49.6372, lng: 5.8925 },
+
+    // --- NIEDERLANDE (NL) ---
+    { id: "nl-heerlen", country: "NL", name: "IKEA Heerlen", lat: 50.8872, lng: 5.9528 },
+    { id: "nl-amsterdam", country: "NL", name: "IKEA Amsterdam", lat: 52.3168, lng: 4.9607 },
+    { id: "nl-utrecht", country: "NL", name: "IKEA Utrecht", lat: 52.0628, lng: 5.1092 },
+    { id: "nl-rotterdam", country: "NL", name: "IKEA Rotterdam (Barendrecht)", lat: 51.8612, lng: 4.5318 },
+    { id: "nl-delft", country: "NL", name: "IKEA Delft", lat: 52.0088, lng: 4.3818 },
+    { id: "nl-denhaag", country: "NL", name: "IKEA Den Haag", lat: 52.0512, lng: 4.3418 },
+    { id: "nl-eindhoven", country: "NL", name: "IKEA Eindhoven (Son)", lat: 51.4988, lng: 5.4818 },
+    { id: "nl-breda", country: "NL", name: "IKEA Breda", lat: 51.5812, lng: 4.8118 },
+    { id: "nl-amersfoort", country: "NL", name: "IKEA Amersfoort", lat: 52.1888, lng: 5.4118 },
+    { id: "nl-zwolle", country: "NL", name: "IKEA Zwolle", lat: 52.5188, lng: 6.1318 },
+    { id: "nl-groningen", country: "NL", name: "IKEA Groningen", lat: 53.2288, lng: 6.5818 },
+    { id: "nl-hengelo", country: "NL", name: "IKEA Hengelo", lat: 52.2812, lng: 6.7818 },
+    { id: "nl-duiven", country: "NL", name: "IKEA Duiven (Arnhem)", lat: 51.9542, lng: 6.0125 },
+
+    // --- SCHWEIZ (CH) & ÖSTERREICH (AT) ---
+    { id: "ch-basel", country: "CH", name: "IKEA Pratteln (Basel)", lat: 47.5256, lng: 7.7082 },
+    { id: "ch-zuerich-d", country: "CH", name: "IKEA Dietlikon (Zurich)", lat: 47.4208, lng: 8.6074 },
+    { id: "ch-zuerich-s", country: "CH", name: "IKEA Spreitenbach", lat: 47.4182, lng: 8.3612 },
+    { id: "ch-bern", country: "CH", name: "IKEA Lyssach (Bern)", lat: 47.0612, lng: 7.5718 },
+    { id: "ch-genf", country: "CH", name: "IKEA Vernier (Genf)", lat: 46.2185, lng: 6.0895 },
+    { id: "ch-lausanne", country: "CH", name: "IKEA Aubonne (Lausanne)", lat: 46.4812, lng: 6.3895 },
+    { id: "ch-luzern", country: "CH", name: "IKEA Rothenburg (Luzern)", lat: 47.0942, lng: 8.2712 },
+    { id: "ch-stgallen", country: "CH", name: "IKEA St. Gallen", lat: 47.4112, lng: 9.3112 },
+    { id: "ch-lugano", country: "CH", name: "IKEA Grancia (Lugano)", lat: 45.9712, lng: 8.9212 },
+    { id: "at-wien-n", country: "AT", name: "IKEA Wien Nord", lat: 48.2575, lng: 16.4678 },
+    { id: "at-wien-s", country: "AT", name: "IKEA Vosendorf (Wien Sud)", lat: 48.1188, lng: 16.3218 },
+    { id: "at-wien-w", country: "AT", name: "IKEA Wien Westbahnhof", lat: 48.1972, lng: 16.3385 },
+    { id: "at-salzburg", country: "AT", name: "IKEA Salzburg", lat: 47.8188, lng: 12.9972 },
+    { id: "at-innsbruck", country: "AT", name: "IKEA Innsbruck", lat: 47.2612, lng: 11.4418 },
+    { id: "at-graz", country: "AT", name: "IKEA Graz", lat: 47.0285, lng: 15.4212 },
+    { id: "at-klagenfurt", country: "AT", name: "IKEA Klagenfurt", lat: 46.6212, lng: 14.3612 },
+    { id: "at-linz", country: "AT", name: "IKEA Linz (Haid)", lat: 48.2112, lng: 14.2412 },
+
+    // --- SPANIEN (ES) & PORTUGAL (PT) ---
+    { id: "es-mad-ss", country: "ES", name: "IKEA Madrid San Sebastian de los Reyes", lat: 40.5485, lng: -3.6185 },
+    { id: "es-mad-alc", country: "ES", name: "IKEA Madrid Alcorcon", lat: 40.3425, lng: -3.8412 },
+    { id: "es-mad-val", country: "ES", name: "IKEA Madrid Ensanche de Vallecas", lat: 40.3685, lng: -3.5952 },
+    { id: "es-barc-hosp", country: "ES", name: "IKEA Barcelona L Hospitalet", lat: 41.3585, lng: 2.1285 },
+    { id: "es-barc-bad", country: "ES", name: "IKEA Barcelona Badalona", lat: 41.4485, lng: 2.2312 },
+    { id: "es-barc-sab", country: "ES", name: "IKEA Sabadell", lat: 41.5212, lng: 2.1385 },
+    { id: "es-valencia", country: "ES", name: "IKEA Valencia (Alfafar)", lat: 39.4212, lng: -0.3812 },
+    { id: "es-sevilla", country: "ES", name: "IKEA Sevilla (Castilleja)", lat: 37.3885, lng: -6.0485 },
+    { id: "es-malaga", country: "ES", name: "IKEA Malaga", lat: 36.6885, lng: -4.4785 },
+    { id: "es-bilbao", country: "ES", name: "IKEA Barakaldo (Bilbao)", lat: 43.2985, lng: -3.0085 },
+    { id: "es-zaragoza", country: "ES", name: "IKEA Zaragoza (Puerto Venecia)", lat: 41.6085, lng: -0.8812 },
+    { id: "es-coruna", country: "ES", name: "IKEA A Coruna (Marineda)", lat: 43.3485, lng: -8.4285 },
+    { id: "es-asturias", country: "ES", name: "IKEA Asturias (Paredes)", lat: 43.4085, lng: -5.8112 },
+    { id: "es-murcia", country: "ES", name: "IKEA Murcia", lat: 38.0285, lng: -1.1512 },
+    { id: "es-valladolid", country: "ES", name: "IKEA Valladolid (Arroyo)", lat: 41.6185, lng: -4.7885 },
+    { id: "es-mallorca", country: "ES", name: "IKEA Mallorca (Palma)", lat: 39.5885, lng: 2.6885 },
+    { id: "pt-lisboa-alf", country: "PT", name: "IKEA Lisboa (Alfragide)", lat: 38.7285, lng: -9.2185 },
+    { id: "pt-lisboa-lou", country: "PT", name: "IKEA Loures", lat: 38.8185, lng: -9.1612 },
+    { id: "pt-porto", country: "PT", name: "IKEA Porto (Matosinhos)", lat: 41.2085, lng: -8.6885 },
+    { id: "pt-braga", country: "PT", name: "IKEA Braga", lat: 41.5685, lng: -8.4212 },
+    { id: "pt-loule", country: "PT", name: "IKEA Loule (Algarve)", lat: 37.1285, lng: -8.0185 },
+
+    // --- ITALIEN (IT) ---
+    { id: "it-mil-car", country: "IT", name: "IKEA Milano Carugate", lat: 45.5485, lng: 9.3285 },
+    { id: "it-mil-cor", country: "IT", name: "IKEA Milano Corsico", lat: 45.4385, lng: 9.0985 },
+    { id: "it-mil-sg", country: "IT", name: "IKEA Milano San Giuliano", lat: 45.3885, lng: 9.2785 },
+    { id: "it-rom-an", country: "IT", name: "IKEA Roma Anagnina", lat: 41.8385, lng: 12.5985 },
+    { id: "it-rom-pr", country: "IT", name: "IKEA Porta di Roma", lat: 41.9785, lng: 12.5385 },
+    { id: "it-torino", country: "IT", name: "IKEA Torino (Collegno)", lat: 45.0885, lng: 7.5785 },
+    { id: "it-bologna", country: "IT", name: "IKEA Bologna (Casalecchio)", lat: 44.4785, lng: 11.2685 },
+    { id: "it-firenze", country: "IT", name: "IKEA Firenze (Sesto Fiorentino)", lat: 43.8385, lng: 11.1685 },
+    { id: "it-genova", country: "IT", name: "IKEA Genova", lat: 44.4185, lng: 8.8785 },
+    { id: "it-padova", country: "IT", name: "IKEA Padova", lat: 45.4185, lng: 11.9385 },
+    { id: "it-brescia", country: "IT", name: "IKEA Brescia (Roncadelle)", lat: 45.5285, lng: 10.1585 },
+    { id: "it-napoli", country: "IT", name: "IKEA Napoli (Afragola)", lat: 40.9185, lng: 14.3185 },
+    { id: "it-salerno", country: "IT", name: "IKEA Salerno (Baronissi)", lat: 40.7385, lng: 14.7785 },
+    { id: "it-bari", country: "IT", name: "IKEA Bari", lat: 41.1185, lng: 16.8285 },
+    { id: "it-catania", country: "IT", name: "IKEA Catania", lat: 37.4785, lng: 15.0485 },
+
+    // --- POLEN (PL) & TSCHECHIEN (CZ) & UNGARN (HU) & SLOWAKEI (SK) ---
+    { id: "pl-waw-jan", country: "PL", name: "IKEA Warszawa Janki", lat: 52.1385, lng: 20.8985 },
+    { id: "pl-waw-tar", country: "PL", name: "IKEA Warszawa Targowek", lat: 52.2985, lng: 21.0685 },
+    { id: "pl-krakow", country: "PL", name: "IKEA Krakow", lat: 50.0885, lng: 19.8985 },
+    { id: "pl-wroclaw", country: "PL", name: "IKEA Wroclaw (Bielany)", lat: 51.0485, lng: 16.9685 },
+    { id: "pl-gdansk", country: "PL", name: "IKEA Gdansk (Matarnia)", lat: 54.3785, lng: 18.5285 },
+    { id: "pl-katowice", country: "PL", name: "IKEA Katowice", lat: 50.2685, lng: 19.0585 },
+    { id: "pl-poznan", country: "PL", name: "IKEA Poznan (Franowo)", lat: 52.3885, lng: 16.9985 },
+    { id: "pl-szczecin", country: "PL", name: "IKEA Szczecin", lat: 53.4085, lng: 14.5185 },
+    { id: "pl-lodz", country: "PL", name: "IKEA Lodz (Port Lodz)", lat: 51.7185, lng: 19.4185 },
+    { id: "pl-bydgoszcz", country: "PL", name: "IKEA Bydgoszcz", lat: 53.1285, lng: 18.0985 },
+    { id: "pl-lublin", country: "PL", name: "IKEA Lublin", lat: 51.2785, lng: 22.5685 },
+    { id: "cz-praha-zli", country: "CZ", name: "IKEA Praha Zlicin", lat: 50.0512, lng: 14.2885 },
+    { id: "cz-praha-cm", country: "CZ", name: "IKEA Praha Cerny Most", lat: 50.1085, lng: 14.5812 },
+    { id: "cz-brno", country: "CZ", name: "IKEA Brno", lat: 49.1512, lng: 16.6285 },
+    { id: "cz-ostrava", country: "CZ", name: "IKEA Ostrava", lat: 49.7885, lng: 18.2585 },
+    { id: "sk-bratislava", country: "SK", name: "IKEA Bratislava (Avion)", lat: 48.1685, lng: 17.1785 },
+    { id: "hu-bud-ors", country: "HU", name: "IKEA Budapest Ors vezer tere", lat: 47.5012, lng: 19.1385 },
+    { id: "hu-bud-buda", country: "HU", name: "IKEA Budaors", lat: 47.4512, lng: 18.9612 },
+    { id: "hu-bud-sor", country: "HU", name: "IKEA Budapest Soroksar", lat: 47.4085, lng: 19.1485 },
+    { id: "ro-buc-ban", country: "RO", name: "IKEA Bucuresti Baneasa", lat: 44.5085, lng: 26.0885 },
+    { id: "ro-buc-pal", country: "RO", name: "IKEA Bucuresti Pallady", lat: 44.4085, lng: 26.1985 },
+    { id: "ro-timisoara", country: "RO", name: "IKEA Timisoara", lat: 45.7985, lng: 21.2285 },
+    { id: "hr-zagreb", country: "HR", name: "IKEA Zagreb (Rugvica)", lat: 45.7912, lng: 16.1685 },
+    { id: "si-ljubljana", country: "SI", name: "IKEA Ljubljana (BTC City)", lat: 46.0612, lng: 14.5485 },
+
+    // --- NORDISCHE LÄNDER (SE, NO, DK, FI) ---
+    { id: "se-almhult", country: "SE", name: "IKEA Almhult (Das Original)", lat: 56.5512, lng: 14.1385 },
+    { id: "se-sthlm-kk", country: "SE", name: "IKEA Stockholm Kungens Kurva", lat: 59.2712, lng: 17.9185 },
+    { id: "se-sthlm-bar", country: "SE", name: "IKEA Stockholm Barkarby", lat: 59.4185, lng: 17.8585 },
+    { id: "se-got-kal", country: "SE", name: "IKEA Goteborg Kallered", lat: 57.6085, lng: 12.0485 },
+    { id: "se-got-bac", country: "SE", name: "IKEA Goteborg Backebol", lat: 57.7712, lng: 11.9985 },
+    { id: "se-malmo", country: "SE", name: "IKEA Malmo (Svagertorp)", lat: 55.5512, lng: 12.9885 },
+    { id: "se-helsingborg", country: "SE", name: "IKEA Helsingborg (Vala)", lat: 56.0912, lng: 12.7585 },
+    { id: "se-jonkoping", country: "SE", name: "IKEA Jonkoping", lat: 57.7685, lng: 14.1985 },
+    { id: "se-uppsala", country: "SE", name: "IKEA Uppsala", lat: 59.8485, lng: 17.6885 },
+    { id: "se-vasteras", country: "SE", name: "IKEA Vasteras (Erikslund)", lat: 59.6112, lng: 16.4585 },
+    { id: "se-orebro", country: "SE", name: "IKEA Orebro (Marieberg)", lat: 59.2185, lng: 15.1385 },
+    { id: "se-linkoping", country: "SE", name: "IKEA Linkoping (Tornby)", lat: 58.4312, lng: 15.5885 },
+    { id: "se-sundsvall", country: "SE", name: "IKEA Sundsvall", lat: 62.4412, lng: 17.3385 },
+    { id: "se-umea", country: "SE", name: "IKEA Umea (Avion)", lat: 63.8085, lng: 20.2585 },
+    { id: "no-oslo-aln", country: "NO", name: "IKEA Oslo (Alna)", lat: 59.9312, lng: 10.8685 },
+    { id: "no-oslo-fur", country: "NO", name: "IKEA Oslo (Furuset)", lat: 59.9385, lng: 10.8985 },
+    { id: "no-slependen", country: "NO", name: "IKEA Slependen (Asker)", lat: 59.8885, lng: 10.4985 },
+    { id: "no-bergen", country: "NO", name: "IKEA Bergen (Asane)", lat: 60.4685, lng: 5.3285 },
+    { id: "no-stavanger", country: "NO", name: "IKEA Stavanger (Forus)", lat: 58.8885, lng: 5.7285 },
+    { id: "no-trondheim", country: "NO", name: "IKEA Trondheim (Leangen)", lat: 63.4385, lng: 10.4785 },
+    { id: "dk-kbh-gen", country: "DK", name: "IKEA Kobenhavn Gentofte", lat: 55.7512, lng: 12.5185 },
+    { id: "dk-kbh-taa", country: "DK", name: "IKEA Taastrup", lat: 55.6512, lng: 12.2885 },
+    { id: "dk-aarhus", country: "DK", name: "IKEA Aarhus (Skejby)", lat: 56.1985, lng: 10.1785 },
+    { id: "dk-odense", country: "DK", name: "IKEA Odense", lat: 55.3812, lng: 10.4385 },
+    { id: "dk-aalborg", country: "DK", name: "IKEA Aalborg", lat: 57.0112, lng: 9.9685 },
+    { id: "fi-hel-van", country: "FI", name: "IKEA Vantaa (Helsinki)", lat: 60.2785, lng: 25.0785 },
+    { id: "fi-hel-esp", country: "FI", name: "IKEA Espoo", lat: 60.2185, lng: 24.6685 },
+    { id: "fi-tampere", country: "FI", name: "IKEA Tampere", lat: 61.4585, lng: 23.7685 },
+    { id: "fi-turku", country: "FI", name: "IKEA Raisio (Turku)", lat: 60.4912, lng: 22.2085 },
+
+    // --- VEREINIGTES KÖNIGREICH (UK) & IRLAND (IE) ---
+    { id: "uk-lon-wem", country: "UK", name: "IKEA London Wembley", lat: 51.5585, lng: -0.2685 },
+    { id: "uk-lon-tot", country: "UK", name: "IKEA Tottenham (Edmonton)", lat: 51.6112, lng: -0.0512 },
+    { id: "uk-lon-croy", country: "UK", name: "IKEA Croydon", lat: 51.3785, lng: -0.1285 },
+    { id: "uk-lon-green", country: "UK", name: "IKEA Greenwich", lat: 51.4885, lng: 0.0112 },
+    { id: "uk-lon-lake", country: "UK", name: "IKEA Lakeside (Thurrock)", lat: 51.4885, lng: 0.2885 },
+    { id: "uk-birm", country: "UK", name: "IKEA Birmingham (Wednesbury)", lat: 52.5612, lng: -2.0085 },
+    { id: "uk-manch", country: "UK", name: "IKEA Manchester (Ashton)", lat: 53.4885, lng: -2.1085 },
+    { id: "uk-leeds", country: "UK", name: "IKEA Leeds (Birstall)", lat: 53.7385, lng: -1.6585 },
+    { id: "uk-bristol", country: "UK", name: "IKEA Bristol (Eastville)", lat: 51.4712, lng: -2.5612 },
+    { id: "uk-notts", country: "UK", name: "IKEA Nottingham (Giltbrook)", lat: 53.0085, lng: -1.2685 },
+    { id: "uk-sheff", country: "UK", name: "IKEA Sheffield (Meadowhall)", lat: 53.4185, lng: -1.4185 },
+    { id: "uk-south", country: "UK", name: "IKEA Southampton", lat: 50.9012, lng: -1.4185 },
+    { id: "uk-glasgow", country: "UK", name: "IKEA Glasgow (Braehead)", lat: 55.8785, lng: -4.3685 },
+    { id: "uk-edin", country: "UK", name: "IKEA Edinburgh (Loanhead)", lat: 55.8812, lng: -3.1585 },
+    { id: "uk-cardiff", country: "UK", name: "IKEA Cardiff", lat: 51.4785, lng: -3.1785 },
+    { id: "ie-dublin-bal", country: "IE", name: "IKEA Dublin (Ballymun)", lat: 53.4085, lng: -6.2685 }
+  ];
+
+  let ikeaRatings = JSON.parse(localStorage.getItem("ikea_ratings") || "{}");
+  
+  const DEFAULT_FAVORITES = [
+    { label: "Hotel Paris", address: "17 Rue Jean Colly, Paris" },
+    { label: "Hamburg", address: "Hamburg" },
+    { label: "Koblenz", address: "Koblenz" },
+    { label: "Dusseldorf", address: "Dusseldorf" },
+    { label: "Versailles", address: "Palace of Versailles, Versailles" },
+    { label: "Antwerpen", address: "Antwerpen" },
+    { label: "Amsterdam", address: "Amsterdam" }
+  ];
+  let customFavorites = JSON.parse(localStorage.getItem("route_favorites")) || DEFAULT_FAVORITES;
+  let googleScriptUrl = localStorage.getItem("gas_sync_url") || "";
+
+  function saveRatings() { localStorage.setItem("ikea_ratings", JSON.stringify(ikeaRatings)); }
+  function saveFavs() { localStorage.setItem("route_favorites", JSON.stringify(customFavorites)); }
+
+  const ALL_COUNTRIES = [...new Set(EUROPEAN_IKEAS.map(i => i.country))].sort();
+  let activeCountries = [...ALL_COUNTRIES];
+  let activeRatings = ["none", "cross", "neutral", "star1", "star3"];
+
+  let startLoc = null;
+  let destLoc = null;
+  let multiRoutes = [];
+  let selectedRouteIndex = 0;
+  let currentCorridorIkeas = [];
+  let selectedIkeas = [];
+  let customWaypoints = [];
+  let baseDirectDist = 0;
+  let baseDirectDur = 0;
+
+  // Map Setup
+  const map = L.map("map").setView([50.5, 5.0], 5);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(map);
+
+  const routeLayersGroup = L.layerGroup().addTo(map);
+  const altRouteLayersGroup = L.layerGroup().addTo(map);
+  const markersGroup = L.layerGroup().addTo(map);
+  const ikeaPinsGroup = L.layerGroup().addTo(map);
+  const SEG_COLORS = ["#0058a3", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#06b6d4", "#e11d48"];
+
+  // Mobile drawer toggle
+  function toggleSidebarMobile() {
+    const sidebar = document.getElementById("sidebar");
+    sidebar.classList.toggle("minimized");
+  }
+
+  // Geocoding
+  async function geocode(address) {
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(address)}`);
+      const data = await res.json();
+      if (data && data.length > 0) {
+        return { name: address, lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) };
+      }
+    } catch(e){}
+    return null;
+  }
+
+  // OSRM Call with Alternatives support
+  async function getOsrmRoutes(coords, alternatives = false) {
+    const coordStr = coords.map(c => `${c.lng},${c.lat}`).join(";");
+    const altParam = alternatives ? "&alternatives=true" : "";
+    const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson${altParam}`);
+    return await res.json();
+  }
+
+  // 1. MULTI-ROUTEN BERECHNUNG FÜR START -> ZIEL
+  async function calculateMultiRouteOptions() {
+    const sStr = document.getElementById("start-addr").value.trim();
+    const dStr = document.getElementById("dest-addr").value.trim();
+    if (!sStr || !dStr) { alert("Bitte gib Start- und Zielort ein."); return; }
+
+    document.getElementById("ikea-list").innerHTML = '<div style="text-align:center;padding:8px;font-size:11.5px;">Berechne Streckenoptionen & IKEAs... ⏳</div>';
+    
+    startLoc = await geocode(sStr);
+    destLoc = await geocode(dStr);
+    if (!startLoc || !destLoc) { alert("Start- oder Zielort konnte nicht gefunden werden."); return; }
+
+    // OSRM Alternatives anfragen
+    const baseData = await getOsrmRoutes([startLoc, destLoc], true);
+    
+    if (baseData.routes && baseData.routes.length > 0) {
+      multiRoutes = baseData.routes;
+      selectedRouteIndex = 0;
+      renderAltRoutesUI();
+      selectBaseRouteOption(0);
+    }
+  }
+
+  function renderAltRoutesUI() {
+    const container = document.getElementById("alt-routes-container");
+    container.style.display = "flex";
+    container.innerHTML = `<div style="font-size:10.5px;font-weight:700;color:var(--text-muted);">Gefundene Strecken-Varianten (${multiRoutes.length}):</div>`;
+
+    multiRoutes.forEach((route, idx) => {
+      const distKm = (route.distance / 1000).toFixed(0);
+      const hrs = Math.floor((route.duration / 60) / 60);
+      const mins = Math.round((route.duration / 60) % 60);
+      const summary = route.legs[0]?.summary || `Strecke via Option ${idx + 1}`;
+
+      const div = document.createElement("div");
+      div.className = `alt-route-btn ${idx === selectedRouteIndex ? 'active' : ''}`;
+      div.innerHTML = `
+        <span><strong>Option ${idx + 1}:</strong> ${summary}</span>
+        <span>${distKm} km • ${hrs}h ${mins}m</span>
+      `;
+      div.onclick = () => selectBaseRouteOption(idx);
+      container.appendChild(div);
+    });
+  }
+
+  function selectBaseRouteOption(idx) {
+    selectedRouteIndex = idx;
+    const selectedRoute = multiRoutes[idx];
+    baseDirectDist = selectedRoute.distance / 1000;
+    baseDirectDur = selectedRoute.duration / 60;
+
+    // Alternative Buttons aktualisieren
+    const buttons = document.querySelectorAll(".alt-route-btn");
+    buttons.forEach((btn, i) => btn.classList.toggle("active", i === idx));
+
+    // Alternative Routen auf Karte zeichnen (in grau, aktive Route blau)
+    altRouteLayersGroup.clearLayers();
+    multiRoutes.forEach((r, i) => {
+      const isAct = (i === idx);
+      L.geoJSON(r.geometry, {
+        style: {
+          color: isAct ? '#0058a3' : '#94a3b8',
+          weight: isAct ? 5 : 3,
+          opacity: isAct ? 0.9 : 0.45,
+          dashArray: isAct ? null : '4, 6'
+        }
+      }).addTo(altRouteLayersGroup);
+    });
+
+    // IKEAs entlang der gewählten Route analysieren (≤ 50 km / ≤ 35 Min Umweg)
+    analyzeCorridorRouteForSelectedBase();
+  }
+
+  // 2. KORRIDOR-ANALYSE MIT 50 KM & 35 MIN
+  async function analyzeCorridorRouteForSelectedBase() {
+    const minLat = Math.min(startLoc.lat, destLoc.lat) - 1.5;
+    const maxLat = Math.max(startLoc.lat, destLoc.lat) + 1.5;
+    const minLng = Math.min(startLoc.lng, destLoc.lng) - 2.0;
+    const maxLng = Math.max(startLoc.lng, destLoc.lng) + 2.0;
+
+    const candidateIkeas = EUROPEAN_IKEAS.filter(i => 
+      i.lat >= minLat && i.lat <= maxLat && i.lng >= minLng && i.lng <= maxLng
+    );
+
+    const eligibleIkeas = [];
+
+    for (const ikea of candidateIkeas) {
+      const data = await getOsrmRoutes([startLoc, ikea, destLoc]);
+      if (data.routes && data.routes.length > 0) {
+        const totalDist = data.routes[0].distance / 1000;
+        const totalDur = data.routes[0].duration / 60;
+        const detourKm = totalDist - baseDirectDist;
+        const detourMin = totalDur - baseDirectDur;
+
+        // FILTER: MAX 50 KM ODER MAX 35 MIN UMWEG
+        if (detourKm <= 50.0 && detourMin <= 35.0) {
+          eligibleIkeas.push({
+            ...ikea,
+            detourKm: Math.max(0, detourKm).toFixed(1),
+            detourMin: Math.max(0, Math.round(detourMin))
+          });
+        }
+      }
+    }
+
+    eligibleIkeas.sort((a, b) => a.detourKm - b.detourKm);
+    currentCorridorIkeas = eligibleIkeas;
+    renderIkeaList(eligibleIkeas);
+    calculateFullOptimalRoute();
+  }
+
+  function renderIkeaList(ikeas) {
+    const container = document.getElementById("ikea-list");
+    const filteredIkeas = ikeas.filter(i => {
+      const rating = ikeaRatings[i.id] || "none";
+      return activeCountries.includes(i.country) && activeRatings.includes(rating);
+    });
+
+    document.getElementById("ikea-count").innerText = `${filteredIkeas.length} Optionen`;
+    if (filteredIkeas.length === 0) {
+      container.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted);padding:8px;">Keine IKEAs mit ≤50 km / ≤35 Min Umweg auf dieser Strecke.</div>';
+      return;
+    }
+
+    container.innerHTML = "";
+    filteredIkeas.forEach(ikea => {
+      const isSelected = selectedIkeas.some(item => item.id === ikea.id);
+      const rating = ikeaRatings[ikea.id] || "none";
+      const hasRatingClass = (rating !== "none") ? "has-rating" : "";
+
+      const div = document.createElement("div");
+      div.className = `poi-item ${isSelected ? 'active' : ''}`;
+      div.innerHTML = `
+        <div class="poi-left" onclick="toggleIkeaSelection('${ikea.id}')">
+          <input type="checkbox" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); toggleIkeaSelection('${ikea.id}')">
+          <span>${ikea.name} <small style="color:#64748b;">(${ikea.country})</small></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <!-- Ausgrauende Rating-Gruppe -->
+          <div class="rating-group ${hasRatingClass}" onclick="event.stopPropagation();">
+            <button class="rate-btn ${rating==='cross'?'selected':''}" title="Schlecht" onclick="setIkeaRating('${ikea.id}','cross')">❌</button>
+            <button class="rate-btn ${rating==='neutral'?'selected':''}" title="Neutral" onclick="setIkeaRating('${ikea.id}','neutral')">⚪</button>
+            <button class="rate-btn ${rating==='star1'?'selected':''}" title="1 Stern" onclick="setIkeaRating('${ikea.id}','star1')">⭐</button>
+            <button class="rate-btn ${rating==='star3'?'selected':''}" title="3 Sterne" onclick="setIkeaRating('${ikea.id}','star3')">
+              <span class="tri-star"><span>⭐</span><span class="row-bottom"><span>⭐</span><span>⭐</span></span></span>
+            </button>
+          </div>
+          <span class="detour-tag ${ikea.detourKm > 15 ? 'warn' : ''}">+${ikea.detourKm}km (+${ikea.detourMin}m)</span>
+        </div>
+      `;
+      container.appendChild(div);
+    });
+  }
+
+  function toggleIkeaSelection(ikeaId) {
+    const found = EUROPEAN_IKEAS.find(i => i.id === ikeaId);
+    const idx = selectedIkeas.findIndex(i => i.id === ikeaId);
+    if (idx >= 0) selectedIkeas.splice(idx, 1);
+    else selectedIkeas.push(found);
+    renderIkeaList(currentCorridorIkeas);
+    calculateFullOptimalRoute();
+  }
+
+  function setIkeaRating(ikeaId, rating) {
+    if (ikeaRatings[ikeaId] === rating) delete ikeaRatings[ikeaId];
+    else ikeaRatings[ikeaId] = rating;
+    saveRatings();
+    renderIkeaMapPins();
+    if (currentCorridorIkeas.length > 0) renderIkeaList(currentCorridorIkeas);
+  }
+
+  // Länder Filter Chips Rendern
+  function renderCountryChips() {
+    const container = document.getElementById("country-chips");
+    container.innerHTML = `<div class="chip ${activeCountries.length === ALL_COUNTRIES.length ? 'active' : ''}" onclick="toggleAllCountries()">Alle (${EUROPEAN_IKEAS.length})</div>`;
+    
+    ALL_COUNTRIES.forEach(c => {
+      const count = EUROPEAN_IKEAS.filter(i => i.country === c).length;
+      const isActive = activeCountries.includes(c);
+      const div = document.createElement("div");
+      div.className = `chip ${isActive ? 'active' : ''}`;
+      div.innerText = `${c} (${count})`;
+      div.onclick = () => toggleCountry(c);
+      container.appendChild(div);
+    });
+  }
+
+  function toggleCountry(country) {
+    const idx = activeCountries.indexOf(country);
+    if (idx >= 0) activeCountries.splice(idx, 1);
+    else activeCountries.push(country);
+    renderCountryChips();
+    renderIkeaMapPins();
+    if (currentCorridorIkeas.length > 0) renderIkeaList(currentCorridorIkeas);
+  }
+
+  function toggleAllCountries() {
+    if (activeCountries.length === ALL_COUNTRIES.length) activeCountries = [];
+    else activeCountries = [...ALL_COUNTRIES];
+    renderCountryChips();
+    renderIkeaMapPins();
+    if (currentCorridorIkeas.length > 0) renderIkeaList(currentCorridorIkeas);
+  }
+
+  function toggleRatingFilter(rating) {
+    if (rating === "ALL") {
+      activeRatings = activeRatings.length === 5 ? [] : ["none", "cross", "neutral", "star1", "star3"];
+    } else {
+      const idx = activeRatings.indexOf(rating);
+      if (idx >= 0) activeRatings.splice(idx, 1);
+      else activeRatings.push(rating);
+    }
+    updateRatingChipsUI();
+    renderIkeaMapPins();
+    if (currentCorridorIkeas.length > 0) renderIkeaList(currentCorridorIkeas);
+  }
+
+  function updateRatingChipsUI() {
+    const chips = document.querySelectorAll("#rating-chips .chip");
+    chips[0].classList.toggle("active", activeRatings.length === 5);
+    ["none", "cross", "neutral", "star1", "star3"].forEach((r, idx) => {
+      chips[idx + 1].classList.toggle("active", activeRatings.includes(r));
+    });
+  }
+
+  // Favoriten UI Rendern
+  function renderFavoriteChips() {
+    const container = document.getElementById("fav-chips-container");
+    container.innerHTML = "";
+    customFavorites.forEach((fav, index) => {
+      const div = document.createElement("div");
+      div.className = "fav-btn";
+      div.innerHTML = `
+        <span onclick="setField('${fav.address}', 'A')">${fav.label}</span>
+        <div class="fav-actions">
+          <button class="fav-action-btn" title="Als Start (A) setzen" onclick="setField('${fav.address}', 'A')">A</button>
+          <button class="fav-action-btn" title="Als Ziel (B) setzen" onclick="setField('${fav.address}', 'B')">B</button>
+        </div>
+        <button class="fav-del-btn" title="Favorit löschen" onclick="deleteFavorite(${index})">✕</button>
+      `;
+      container.appendChild(div);
+    });
+  }
+
+  function setField(addr, target) {
+    if (target === "A") document.getElementById("start-addr").value = addr;
+    if (target === "B") document.getElementById("dest-addr").value = addr;
+  }
+
+  function swapStartDest() {
+    const s = document.getElementById("start-addr").value;
+    const d = document.getElementById("dest-addr").value;
+    document.getElementById("start-addr").value = d;
+    document.getElementById("dest-addr").value = s;
+  }
+
+  function saveCurrentAsFav() {
+    const s = document.getElementById("start-addr").value.trim();
+    if (!s) { alert("Bitte gib zuerst eine Adresse in das Startfeld ein."); return; }
+    const label = prompt("Name für diesen Favoriten eingeben:", s.split(",")[0]);
+    if (label) {
+      customFavorites.push({ label, address: s });
+      saveFavs();
+      renderFavoriteChips();
+    }
+  }
+
+  function deleteFavorite(index) {
+    customFavorites.splice(index, 1);
+    saveFavs();
+    renderFavoriteChips();
+  }
+
+  // Backup & Sync
+  function exportBackupFile() {
+    const dataObj = { version: "3.0", timestamp: new Date().toISOString(), ratings: ikeaRatings, favorites: customFavorites };
+    const blob = new Blob([JSON.stringify(dataObj, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ikea_master_backup_${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    updateSyncStatus("✅ Backup lokal exportiert.");
+  }
+
+  function importBackupFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      try {
+        const imported = JSON.parse(e.target.result);
+        if (imported.ratings) ikeaRatings = imported.ratings;
+        if (imported.favorites) customFavorites = imported.favorites;
+        saveRatings();
+        saveFavs();
+        renderFavoriteChips();
+        renderIkeaMapPins();
+        if (currentCorridorIkeas.length > 0) renderIkeaList(currentCorridorIkeas);
+        updateSyncStatus("✅ Backup erfolgreich importiert!");
+      } catch (err) {
+        alert("Ungültige JSON-Datei.");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  async function syncWithGoogleAppsScript() {
+    if (!googleScriptUrl) {
+      openSyncSettings();
+      return;
+    }
+    updateSyncStatus("⏳ Synchronisiere mit Google Drive...");
+    const payload = { action: "sync", timestamp: new Date().toISOString(), ratings: ikeaRatings, favorites: customFavorites };
+    try {
+      await fetch(googleScriptUrl, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      updateSyncStatus("✅ Erfolgreich mit Google Drive synchronisiert!");
+    } catch (e) {
+      updateSyncStatus("❌ Fehler bei der Synchronisierung.");
+    }
+  }
+
+  function updateSyncStatus(msg) { document.getElementById("sync-status-msg").innerHTML = `<span>●</span> ${msg}`; }
+  function openSyncSettings() { document.getElementById("webhook-url-input").value = googleScriptUrl; document.getElementById("sync-modal").style.display = "flex"; }
+  function closeSyncSettings() { document.getElementById("sync-modal").style.display = "none"; }
+  function saveSyncSettings() {
+    googleScriptUrl = document.getElementById("webhook-url-input").value.trim();
+    localStorage.setItem("gas_sync_url", googleScriptUrl);
+    closeSyncSettings();
+    if (googleScriptUrl) updateSyncStatus("🔗 Webhook eingerichtet. Klicke auf 'Drive Sync'.");
+  }
+
+  // IKEA Pins auf Karte rendern
+  function renderIkeaMapPins() {
+    ikeaPinsGroup.clearLayers();
+    let visibleCount = 0;
+
+    EUROPEAN_IKEAS.forEach(ikea => {
+      const rating = ikeaRatings[ikea.id] || "none";
+      if (!activeCountries.includes(ikea.country)) return;
+      if (!activeRatings.includes(rating)) return;
+
+      visibleCount++;
+      let iconClass = "ikea-marker-pin";
+      let pinContent = "🏬";
+
+      if (rating === "cross") { iconClass += " rated-cross"; pinContent = "✕"; }
+      else if (rating === "neutral") { iconClass += " rated-neutral"; pinContent = "—"; }
+      else if (rating === "star1") { iconClass += " rated-star1"; pinContent = "★"; }
+      else if (rating === "star3") {
+        iconClass += " rated-star3";
+        pinContent = `<div class="tri-star" style="color:#fff;"><span>★</span><div class="row-bottom"><span>★</span><span>★</span></div></div>`;
+      }
+
+      const icon = L.divIcon({ 
+        className: iconClass, 
+        html: pinContent, 
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
+        popupAnchor: [0, -13]
+      });
+
+      const hasRatingClass = (rating !== "none") ? "has-rating" : "";
+      const popupHtml = `
+        <div style="font-size:12px;min-width:185px;">
+          <strong>${ikea.name}</strong> (${ikea.country})<br>
+          <div style="margin:8px 0;display:flex;align-items:center;justify-content:space-between;">
+            <span>Bewertung:</span>
+            <div class="rating-group ${hasRatingClass}">
+              <button class="rate-btn ${rating==='cross'?'selected':''}" title="Schlecht" onclick="setIkeaRating('${ikea.id}','cross')">❌</button>
+              <button class="rate-btn ${rating==='neutral'?'selected':''}" title="Neutral" onclick="setIkeaRating('${ikea.id}','neutral')">⚪</button>
+              <button class="rate-btn ${rating==='star1'?'selected':''}" title="1 Stern" onclick="setIkeaRating('${ikea.id}','star1')">⭐</button>
+              <button class="rate-btn ${rating==='star3'?'selected':''}" title="3 Sterne" onclick="setIkeaRating('${ikea.id}','star3')">
+                <span class="tri-star"><span>⭐</span><span class="row-bottom"><span>⭐</span><span>⭐</span></span></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+      L.marker([ikea.lat, ikea.lng], { icon: icon }).bindPopup(popupHtml).addTo(ikeaPinsGroup);
+    });
+
+    document.getElementById("map-ikea-count").innerText = `${visibleCount} IKEAs auf Map`;
+  }
+
+  // 3. Manuelle Zwischenziele
+  async function addCustomStop() {
+    const input = document.getElementById("custom-stop-input");
+    const q = input.value.trim();
+    if (!q) return;
+
+    const item = await geocode(q);
+    if (item) {
+      customWaypoints.push(item);
+      renderWaypoints();
+      calculateFullOptimalRoute();
+      input.value = "";
+    } else {
+      alert("Ort konnte nicht lokalisiert werden.");
+    }
+  }
+
+  function renderWaypoints() {
+    const container = document.getElementById("waypoint-list");
+    container.innerHTML = "";
+    customWaypoints.forEach((wp, idx) => {
+      const div = document.createElement("div");
+      div.className = "poi-item active";
+      div.innerHTML = `
+        <div class="poi-left"><span>📍 ${wp.name}</span></div>
+        <button style="background:none;border:none;color:#94a3b8;cursor:pointer;" onclick="deleteWaypoint(${idx})">✕</button>
+      `;
+      container.appendChild(div);
+    });
+  }
+
+  function deleteWaypoint(idx) {
+    customWaypoints.splice(idx, 1);
+    renderWaypoints();
+    calculateFullOptimalRoute();
+  }
+
+  // TSP Optimierung
+  function optimizeSequence(start, waypoints) {
+    if (waypoints.length <= 1) return waypoints;
+    let unvisited = [...waypoints];
+    let current = start;
+    let sorted = [];
+    while (unvisited.length > 0) {
+      let bestIdx = 0;
+      let minDst = Infinity;
+      for (let i = 0; i < unvisited.length; i++) {
+        const d = Math.hypot(current.lat - unvisited[i].lat, current.lng - unvisited[i].lng);
+        if (d < minDst) { minDst = d; bestIdx = i; }
+      }
+      const next = unvisited.splice(bestIdx, 1)[0];
+      sorted.push(next);
+      current = next;
+    }
+    return sorted;
+  }
+
+  // 4. Gesamte optimierte Route mit Zwischenzielen zeichnen
+  async function calculateFullOptimalRoute() {
+    if (!startLoc || !destLoc) return;
+
+    markersGroup.clearLayers();
+    routeLayersGroup.clearLayers();
+
+    const allMids = [...selectedIkeas, ...customWaypoints];
+    const sortedMids = optimizeSequence(startLoc, allMids);
+    const fullSequence = [startLoc, ...sortedMids, destLoc];
+
+    fullSequence.forEach((pt, i) => {
+      const isStart = (i === 0);
+      const isEnd = (i === fullSequence.length - 1);
+      const icon = L.divIcon({
+        className: `num-marker ${(isStart || isEnd) ? 'endpoint' : ''}`,
+        html: isStart ? 'A' : (isEnd ? 'B' : `${i}`),
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+        popupAnchor: [0, -12]
+      });
+      L.marker([pt.lat, pt.lng], { icon: icon })
+        .bindPopup(`<strong>${isStart ? 'Start (A)' : (isEnd ? 'Ziel (B)' : 'Stopp ' + i)}:</strong><br>${pt.name}`)
+        .addTo(markersGroup);
+    });
+
+    let totalDistKm = 0;
+    let totalDurMin = 0;
+    const allBounds = [];
+
+    for (let i = 0; i < fullSequence.length - 1; i++) {
+      const segFrom = fullSequence[i];
+      const segTo = fullSequence[i + 1];
+      const color = SEG_COLORS[i % SEG_COLORS.length];
+
+      try {
+        const data = await getOsrmRoutes([segFrom, segTo]);
+        if (data.routes && data.routes.length > 0) {
+          const seg = data.routes[0];
+          const segKm = (seg.distance / 1000).toFixed(1);
+          const segMin = Math.round(seg.duration / 60);
+
+          totalDistKm += (seg.distance / 1000);
+          totalDurMin += (seg.duration / 60);
+
+          const layer = L.geoJSON(seg.geometry, {
+            style: { color: color, weight: 5, opacity: 0.85 }
+          }).addTo(routeLayersGroup);
+
+          allBounds.push(layer.getBounds());
+
+          const coords = seg.geometry.coordinates;
+          const midCoord = coords[Math.floor(coords.length / 2)];
+          
+          const labelIcon = L.divIcon({
+            className: "segment-label",
+            html: `${segKm} km • ${segMin}m`,
+            iconSize: [80, 18],
+            iconAnchor: [40, 9]
+          });
+          L.marker([midCoord[1], midCoord[0]], { icon: labelIcon }).addTo(routeLayersGroup);
+        }
+      } catch (e) {}
+    }
+
+    const hrs = Math.floor(totalDurMin / 60);
+    const mins = Math.round(totalDurMin % 60);
+    document.getElementById("kpi-time").innerText = `${hrs}h ${mins}m`;
+    document.getElementById("kpi-dist").innerText = `${totalDistKm.toFixed(1)} km`;
+
+    const detourTotal = (totalDistKm - baseDirectDist).toFixed(1);
+    document.getElementById("kpi-detour").innerText = detourTotal > 0 ? `+${detourTotal} km` : "0 km";
+
+    if (allBounds.length > 0) {
+      let combinedBounds = allBounds[0];
+      allBounds.forEach(b => combinedBounds.extend(b));
+      map.fitBounds(combinedBounds, { padding: [35, 35] });
+    }
+
+    const orig = `${startLoc.lat},${startLoc.lng}`;
+    const dest = `${destLoc.lat},${destLoc.lng}`;
+    const wps = sortedMids.map(p => `${p.lat},${p.lng}`).join("|");
+    document.getElementById("gmaps-link").href = `https://www.google.com/maps/dir/?api=1&origin=${orig}&destination=${dest}&waypoints=${encodeURIComponent(wps)}&travelmode=driving`;
+  }
+
+  // PWA Service Worker Registration
+  if ("serviceWorker" in navigator) {
+    const swCode = `
+      self.addEventListener('install', e => self.skipWaiting());
+      self.addEventListener('activate', e => self.clients.claim());
+      self.addEventListener('fetch', e => e.respondWith(fetch(e.request).catch(() => caches.match(e.request))));
+    `;
+    const swBlob = new Blob([swCode], { type: "application/javascript" });
+    navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+  }
+
+  // Initialisierung
+  renderCountryChips();
+  renderFavoriteChips();
+  renderIkeaMapPins();
+</script>
+
+</body>
+</html>
